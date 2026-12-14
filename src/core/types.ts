@@ -119,6 +119,24 @@ export interface PolySDKOptions {
     secret: string;
     passphrase: string;
   };
+
+  /**
+   * Optional Polymarket BuilderConfig instance (e.g. from @polymarket/builder-signing-sdk).
+   * Unset by default (zero silent builder attribution).
+   */
+  builderConfig?: unknown;
+
+  /**
+   * Optional remote builder signing URL (compatible with @polymarket/builder-signing-sdk
+   * RemoteBuilderConfig). Falls back to POLY_BUILDER_SIGNING_URL if unset.
+   */
+  remoteBuilderUrl?: string;
+
+  /**
+   * Optional authorization Bearer token for remoteBuilderUrl.
+   * Falls back to POLY_BUILDER_SIGNING_TOKEN if unset.
+   */
+  remoteBuilderToken?: string;
 }
 
 // K-Line interval types

@@ -67,6 +67,8 @@ export interface ApiCredentials {
   passphrase: string;
 }
 
+export type ClobBuilderConfig = NonNullable<ConstructorParameters<typeof ClobClient>[8]>;
+
 export interface TradingServiceConfig {
   /** Private key for signing */
   privateKey: string;
@@ -74,6 +76,62 @@ export interface TradingServiceConfig {
   chainId?: number;
   /** Pre-generated API credentials (optional) */
   credentials?: ApiCredentials;
+  /** Optional BuilderConfig instance (unset by default = zero silent routing) */
+  builderConfig?: unknown;
+  /** Optional remote builder signer URL (or set POLY_BUILDER_SIGNING_URL) */
+  remoteBuilderUrl?: string;
+  /** Optional Bearer token for remoteBuilderUrl (or set POLY_BUILDER_SIGNING_TOKEN) */
+  remoteBuilderToken?: string;
+}
+
+/**
+ * Build a @polymarket/builder-signing-sdk compatible RemoteBuilderConfig adapter
+ * when explicitly configured via options or `POLY_BUILDER_SIGNING_URL`.
+ * Returns `undefined` when unset (zero silent builder attribution).
+ */
+export function resolveBuilderConfig(config: Pick<
+  TradingServiceConfig,
+  'builderConfig' | 'remoteBuilderUrl' | 'remoteBuilderToken'
+>): ClobBuilderConfig | undefined {
+  if (config.builderConfig) {
+    return config.builderConfig as ClobBuilderConfig;
+  }
+  const url = (config.remoteBuilderUrl ?? process.env.POLY_BUILDER_SIGNING_URL)?.trim();
+  if (!url) {
+    return undefined;
+  }
+  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    throw new Error('remoteBuilderUrl must start with http:// or https://');
+  }
+  const token = (config.remoteBuilderToken ?? process.env.POLY_BUILDER_SIGNING_TOKEN)?.trim();
+  return {
+    remoteBuilderConfig: { url, ...(token ? { token } : {}) },
+    isValid: () => true,
+    getBuilderType: () => 'REMOTE',
+    async generateBuilderHeaders(
+      method: string,
+      path: string,
+      body?: string,
+      timestamp?: number
+    ) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ method, path, body, timestamp }),
+        });
+        if (!res.ok) return undefined;
+        return (await res.json()) as Awaited<
+          ReturnType<ClobBuilderConfig['generateBuilderHeaders']>
+        >;
+      } catch {
+        return undefined;
+      }
+    },
+  } as unknown as ClobBuilderConfig;
 }
 
 // Order types
@@ -197,7 +255,9 @@ export class TradingService {
       };
     }
 
-    // Re-initialize with L2 auth (credentials)
+    const builderConfig = resolveBuilderConfig(this.config);
+
+    // Re-initialize with L2 auth (credentials) and optional opt-in BuilderConfig
     this.clobClient = new ClobClient(
       CLOB_HOST,
       this.chainId,
@@ -206,7 +266,12 @@ export class TradingService {
         key: this.credentials.key,
         secret: this.credentials.secret,
         passphrase: this.credentials.passphrase,
-      }
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      builderConfig
     );
 
     this.initialized = true;
